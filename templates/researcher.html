@@ -1,447 +1,98 @@
-<!DOCTYPE html>
-<html lang="en">
+{% extends "base.html" %}
+{% block title %}My submissions · DHRA{% endblock %}
 
-<head>
-    <meta charset="UTF-8">
-    <meta name="viewport" content="width=device-width, initial-scale=1.0">
-    <title>Researcher Profile</title>
-    <!-- Bootstrap CSS -->
-    <link href="https://cdn.jsdelivr.net/npm/bootstrap@5.3.0-alpha3/dist/css/bootstrap.min.css" rel="stylesheet">
+{% macro post_form(action, p=None) %}
+<form action="{{ action }}" method="POST">
+    <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+    {% if p %}<input type="hidden" name="mid" value="{{ p.id }}">{% endif %}
+    <div class="row g-3">
+        <div class="col-md-6"><label class="form-label">Historical event</label>
+            <select class="form-select" name="field" required>
+                {% for key, label in EVENTS.items() %}<option value="{{ key }}" {% if p and p.type == key %}selected{% endif %}>{{ label }}</option>{% endfor %}
+            </select></div>
+        <div class="col-md-6"><label class="form-label">Category of material</label>
+            <select class="form-select" name="category" required>
+                <option value="" disabled {% if not p or p.category not in CATEGORIES %}selected{% endif %}>Choose…</option>
+                {% for c in CATEGORIES %}<option {% if p and p.category == c %}selected{% endif %}>{{ c }}</option>{% endfor %}
+            </select></div>
+        <div class="col-12"><label class="form-label">Title</label>
+            <input type="text" class="form-control" name="title" value="{{ p.title if p else '' }}" required></div>
+        <div class="col-md-4"><label class="form-label">Start date</label>
+            <input type="date" class="form-control" name="start_date" value="{{ p.startDate if p else '' }}" required></div>
+        <div class="col-md-4"><label class="form-label">End date (optional)</label>
+            <input type="date" class="form-control" name="end_date" value="{{ p.endDate if p else '' }}"></div>
+        <div class="col-md-4"><label class="form-label">Place</label>
+            <input type="text" class="form-control" name="location" value="{{ p.location if p else '' }}" required></div>
+        <div class="col-md-6"><label class="form-label">Document (Google Drive link to a PDF)</label>
+            <input type="url" class="form-control" name="document_drive_link" value="{{ p.dLink if p else '' }}" required
+                   placeholder="https://drive.google.com/file/d/…/view"></div>
+        <div class="col-md-6"><label class="form-label">Multimedia (Google Drive link, optional)</label>
+            <input type="url" class="form-control" name="multimedia_drive_link" value="{{ p.mLink if p else '' }}"></div>
+        <div class="col-12"><label class="form-label">Abstract</label>
+            <textarea class="form-control" name="abstract" rows="5" required>{{ p.abstract if p else '' }}</textarea></div>
+        <div class="col-12"><label class="form-label">Co-authors / contributors</label>
+            <input type="text" class="form-control" name="co_authors" value="{{ p.coAuthors if p else '' }}"></div>
+        <div class="col-12"><label class="form-label">Provenance: where the original is held and how you obtained it</label>
+            <textarea class="form-control" name="provenance" rows="2" required
+                      placeholder="e.g. Bangladesh National Archives, file no. …; photographed by the contributor on …">{{ p.provenance if p and p.provenance else '' }}</textarea></div>
+        <div class="col-md-8"><label class="form-label">Rights</label>
+            <select class="form-select" name="rights" required>
+                <option value="" disabled {% if not p or p.rights not in RIGHTS %}selected{% endif %}>Choose…</option>
+                {% for r in RIGHTS %}<option {% if p and p.rights == r %}selected{% endif %}>{{ r }}</option>{% endfor %}
+            </select></div>
+        <div class="col-md-4"><label class="form-label">Language of the document</label>
+            <select class="form-select" name="doc_language" required>
+                <option value="" disabled {% if not p or p.doc_language not in DOC_LANGUAGES %}selected{% endif %}>Choose…</option>
+                {% for l in DOC_LANGUAGES %}<option {% if p and p.doc_language == l %}selected{% endif %}>{{ l }}</option>{% endfor %}
+            </select></div>
+        <div class="col-12"><label class="form-label">References / related publications</label>
+            <textarea class="form-control" name="references" rows="4">{{ p.reference if p else '' }}</textarea></div>
+    </div>
+    <p class="small text-muted mt-3">Share the Drive file as “Anyone with the link can view”. The archive keeps its own copy of the PDF.</p>
+    <button type="submit" class="btn btn-primary">{{ 'Resubmit for review' if p else 'Submit for expert review' }}</button>
+</form>
+{% endmacro %}
 
-    <style>
-        body {
-            background-color: #f8f9fa;
-            padding: 20px;
-        }
+{% block content %}
+<div class="panel">
+    <h1 class="h5 mb-3">Researcher profile</h1>
+    <div class="row">
+        <div class="col-md-6"><strong>Name:</strong> {{ profile.name }}<br><strong>Affiliation:</strong> {{ profile.affiliation }}</div>
+        <div class="col-md-6"><strong>Email:</strong> {{ profile.email }}<br><strong>Role:</strong> {{ profile.role }}</div>
+    </div>
+</div>
 
-        .profile-container {
-            background-color: #ffffff;
-            border-radius: 10px;
-            box-shadow: 0px 4px 10px rgba(0, 0, 0, 0.1);
-            padding: 30px;
-            margin-bottom: 20px;
-        }
+<div class="panel">
+    <button class="btn btn-primary" data-bs-toggle="collapse" data-bs-target="#newPost">+ Submit a new record</button>
+    <div id="newPost" class="collapse mt-4">{{ post_form(url_for('createPost')) }}</div>
+</div>
 
-        .create-post-btn {
-            background-color: #007bff;
-            color: white;
-            border: none;
-            margin-top: 20px;
-        }
-
-        .create-post-btn:hover {
-            background-color: #0056b3;
-        }
-
-        .form-container {
-            background-color: #f8f9fa;
-            border: 1px solid #ddd;
-            border-radius: 10px;
-            padding: 20px;
-            margin-top: 20px;
-        }
-
-        .collapse-header {
-            font-size: 1.25rem;
-            font-weight: bold;
-            color: #007bff;
-            cursor: pointer;
-        }
-    </style>
-</head>
-
-<body>
-    <div class="container">
-        <!-- Researcher's Profile Section -->
-        <div class="profile-container">
-            <h1 class="text-center mb-4">Digital History Research Archive</h1>
-            <h2 class="text-center mb-4">Researcher's Profile</h2>
-            <div class="row">
-                <div class="col-md-6">
-                    <p><strong>Name:</strong> <span id="name">Loading...</span></p>
-                    <p><strong>Affiliation:</strong> <span id="affiliation">Loading...</span></p>
-                </div>
-                <div class="col-md-6">
-                    <p><strong>Email:</strong> <span id="email">Loading...</span></p>
-                    <p><strong>Role:</strong> <span id="role">Loading...</span></p>
-                </div>
+<div class="panel">
+    <h2 class="h5 mb-3">My submissions</h2>
+    {% for p in posts %}
+    <div class="border rounded p-3 mb-2">
+        <div class="d-flex justify-content-between align-items-start">
+            <div>
+                <a class="fw-semibold" data-bs-toggle="collapse" href="#p{{ p.id }}">{{ p.title }}</a>
+                <div class="small text-muted">{{ record_id(p.id) }} · {{ EVENTS.get(p.type, p.type) }}</div>
             </div>
+            <span class="badge-status status-{{ p.confirmation }}">{{ STATUS_LABELS.get(p.confirmation) }}</span>
         </div>
-
-        <!-- Create Post Section -->
-        <div class="profile-container">
-            <h3>Manage Articles</h3>
-            <div class="form-container">
-                <button class="btn btn-primary btn-block" data-bs-toggle="collapse" data-bs-target="#createPostForm"
-                    aria-expanded="true" aria-controls="createPostForm">
-                    Create New Article
-                </button>
-                <div id="createPostForm" class="collapse profile-container">
-                    <form action="/createPost" method="POST">
-                        <div class="mb-3">
-                            <label for="field" class="form-label">Field of Historical Event</label>
-                            <select class="form-select" id="field" name="field" required>
-                                <option value="Language Movement">Language Movement</option>
-                                <option value="Liberation Movement">Liberation Movement</option>
-                                <option value="Monsoon Revolution">Monsoon Revolution (July uprising of students and
-                                    citizens)</option>
-                            </select>
-                        </div>
-                        <div class="mb-3">
-                            <label for="category" class="form-label">Content Taxonomy</label>
-                            <select class="form-select" id="category" name="category" required>
-                                <option value="Language Movement">Manuscripts</option>
-                                <option value="Liberation Movement">Photographs and Vidoes</option>
-                                <option value="Monsoon Revolution">Newspaper Archives</option>
-                                <option value="Liberation Movement">Oral Histories</option>
-                                <option value="Liberation Movement">Historical Essays and Analyses</option>
-                                <option value="Liberation Movement">Maps and Cartography</option>
-                                <option value="Liberation Movement">Government Documents</option>
-                                <option value="Liberation Movement">Artifacts Documentation</option>
-                                <option value="Liberation Movement">Art and Music</option>
-                                <option value="Liberation Movement">Folklore and Oral Traditions</option>
-                                <option value="Liberation Movement">Database Records</option>
-                                <option value="Liberation Movement">Geospatial Data</option>
-                                <option value="Liberation Movement">Personal Accounts</option>
-                                <option value="Liberation Movement">Social Media Archives</option>
-                                <option value="Liberation Movement">Thematic Collections</option>
-                                <option value="Liberation Movement">Timeline Data</option>
-                                <option value="Liberation Movement">Bibliographies</option>
-                            </select>
-                        </div>
-
-                        <div class="mb-3">
-                            <label for="title" class="form-label">Title</label>
-                            <input type="text" class="form-control" id="title" name="title" required>
-                        </div>
-
-                        <div class="mb-3">
-                            <label for="startDate" class="form-label">Start Date</label>
-                            <input type="date" class="form-control" id="startDate" name="start_date" required>
-                        </div>
-
-                        <div class="mb-3">
-                            <label for="endDate" class="form-label">End Date</label>
-                            <input type="date" class="form-control" id="endDate" name="end_date">
-                        </div>
-
-                        <div class="mb-3">
-                            <label for="location" class="form-label">Location</label>
-                            <input type="text" class="form-control" id="location" name="location" required>
-                        </div>
-
-                        <div class="mb-3">
-                            <label for="multimediaLink" class="form-label">Multimedia Drive Link</label>
-                            <input type="url" class="form-control" id="multimediaLink" name="multimedia_drive_link">
-                        </div>
-
-                        <div class="mb-3">
-                            <label for="documentLink" class="form-label">Document Drive Link</label>
-                            <input type="url" class="form-control" id="documentLink" name="document_drive_link" required>
-                            <iframe id="pdfViewer" title="Submitted Document Viewer"
-                                style="width: 80%; height: 400px; align-self: center;"></iframe>
-                        </div>
-
-                        <div class="mb-3">
-                            <label for="abstract" class="form-label">Abstract</label>
-                            <textarea class="form-control" id="abstract" name="abstract" rows="5" required></textarea>
-                        </div>
-
-                        <div class="mb-3">
-                            <label for="coAuthors" class="form-label">Co-Authors</label>
-                            <input type="text" class="form-control" id="coAuthors" name="co_authors">
-                        </div>
-
-                        <div class="mb-3">
-                            <label for="references" class="form-label">References</label>
-                            <textarea class="form-control" id="references" name="references" rows="5"></textarea>
-                        </div>
-                        <div class="mb-3">
-                            <label for="email" class="form-label">Email</label>
-                            <input type="text" class="form-control" id="emailInput" name="emailInput" required readonly>
-                        </div>
-                        <div class="mb-3">
-                            <input type="text" class="form-control" id="roleInput" name="roleInput" required readonly
-                                style="visibility: hidden;">
-                        </div>
-                        <button type="submit" class="btn btn-primary">Submit</button>
-                    </form>
-                </div>
-            </div>
-
-            <div class="form-container">
-                <button class="btn btn-dark" data-bs-toggle="collapse" data-bs-target="#submittedPosts"
-                    aria-expanded="false" aria-controls="submittedPosts">
-                    Submitted Articles
-                </button>
-                <div id="submittedPosts" class="collapse form-container">
-                    <ul id="postList" class="list-group mt-3"></ul>
-                </div>
-                <!-- Modal for Post Details -->
-                <div class="modal fade" id="postDetailsModal" tabindex="-1" aria-labelledby="postDetailsLabel"
-                    aria-hidden="true">
-                    <div class="modal-dialog modal-lg">
-                        <div class="modal-content">
-                            <div class="modal-header">
-                                <h5 class="modal-title" id="postDetailsLabel">Post Details</h5>
-                                <button type="button" class="btn-close" data-bs-dismiss="modal"
-                                    aria-label="Close"></button>
-                            </div>
-                            <div class="card shadow-lg border-0 rounded-4" id="commentSection" style="display: none;">
-                                <div class="card-body p-5">
-                                    <h2 class="text-center mb-4 text-primary fw-bold">Comments From Expert: </h2>
-                                    <p class="text-muted fs-5 text-center" id="expertComments"></p>
-                                    <div class="text-center mt-4">
-                                        <!-- <a href="#" class="btn btn-primary rounded-pill px-4">Learn More</a> -->
-                                    </div>
-                                </div>
-                            </div>
-                            <div class="modal-body">
-                                <form id="postDetailsForm" action="/resubmit_article" method="POST">
-                                    <div class="mb-3">
-                                        <label for="field" class="form-label">Article ID: </label>
-                                        <input type="text" class="form-control" id="mid" name="mid" readonly>
-                                    </div>
-                                    <div class="mb-3">
-                                        <label for="field" class="form-label">Article Title: </label>
-                                        <input type="text" class="form-control" id="mtitle" name="mtitle" readonly>
-                                    </div>
-                                    <div class="mb-3">
-                                        <label for="field" class="form-label">Field of Article</label>
-                                        <input type="text" class="form-control" id="mfield" name="mfield" readonly>
-                                    </div>
-                                    <div class="mb-3">
-                                        <label for="startDate" class="form-label">Start Date</label>
-                                        <input type="text" class="form-control" id="mstartDate" name="mstartDate" readonly>
-                                    </div>
-                                    <div class="mb-3">
-                                        <label for="endDate" class="form-label">End Date</label>
-                                        <input type="text" class="form-control" id="mendDate" name="mendDate" readonly>
-                                    </div>
-                                    <div class="mb-3">
-                                        <label for="location" class="form-label">Location</label>
-                                        <input type="text" class="form-control" id="mlocation" name="mlocation" readonly>
-                                    </div>
-                                    <div class="mb-3">
-                                        <label for="abstract" class="form-label">Abstract</label>
-                                        <textarea class="form-control" id="mabstract" name="mabstract" rows="3" readonly></textarea>
-                                    </div>
-                                    <div class="mb-3">
-                                        <label for="coAuthors" class="form-label">Co-Authors</label>
-                                        <input type="text" class="form-control" id="mcoAuthors" name="mcoAuthors" readonly>
-                                    </div>
-                                    <div class="mb-3">
-                                        <label for="references" class="form-label">References</label>
-                                        <textarea class="form-control" id="mreferences" name="mreferences" rows="3" readonly></textarea>
-                                    </div>
-                                    <div class="mb-3">
-                                        <label for="document" class="form-label">Document</label><br>
-                                        <input type="text" class="form-control" id="articleLink" name="articleLink" readonly><br>
-                                        <iframe id="mpdfViewer" title="Document Viewer"
-                                            style="width: 80%; height: 600px; align-self: center;"></iframe>
-                                    </div><br><br>
-                                    <div class="mb-3" id="commentSectionSubmission">
-                                        <input type="text" class="form-control" id="memail" name="memail" readonly style="display: none;">
-                                        <input type="text" class="form-control" id="mrole" name="mrole" readonly style="display: none;">
-                                        <button type="submit" class="btn btn-danger w-100">Resubmit Article</button>
-                                    </div>
-                                </form>
-                            </div>
-                        </div>
-                    </div>
-                </div>
-            </div>
-            <div class="form-container">
-                <button class="btn btn-danger" data-bs-toggle="collapse" data-bs-target="#reviewedPosts"
-                    aria-expanded="false" aria-controls="reviewedPosts">
-                    Artices reviewed
-                </button>
-                <div id="reviewedPosts" class="collapse form-container">
-                    <ul id="reviewedPostList" class="list-group mt-3"></ul>
-                </div>
-            </div>
-            <div class="form-container">
-                <button class="btn btn-success" data-bs-toggle="collapse" data-bs-target="#confirmedPosts"
-                    aria-expanded="false" aria-controls="confirmedPosts">
-                    Accepted Artices
-                </button>
-                <div id="confirmedPosts" class="collapse form-container">
-                    <ul id="confirmedPostList" class="list-group mt-3"></ul>
-                </div>
-            </div>
+        <div id="p{{ p.id }}" class="collapse {% if p.confirmation == 2 %}show{% endif %} mt-3">
+            {% if p.r_comments and p.confirmation in [2, 3] %}
+            <div class="alert {{ 'alert-warning' if p.confirmation == 2 else 'alert-danger' }}"><strong>Expert comments:</strong>
+                <div style="white-space: pre-line">{{ p.r_comments }}</div></div>
+            {% endif %}
+            {% if p.confirmation == 2 %}
+                {{ post_form(url_for('resubmit_article'), p) }}
+            {% else %}
+                <p class="small" style="white-space: pre-line">{{ p.abstract }}</p>
+                <a class="small" href="{{ url_for('record', post_id=p.id) }}">View record page</a>
+            {% endif %}
         </div>
     </div>
-
-    <!-- Bootstrap JS & Icons -->
-    <script src="https://cdn.jsdelivr.net/npm/bootstrap@5.3.0-alpha3/dist/js/bootstrap.bundle.min.js"></script>
-    <script>
-        document.addEventListener("DOMContentLoaded", function () {
-            const email = "{{ email }}";
-            const role = "{{ role }}";
-            const postList = document.getElementById("postList");
-            const confirmedPostList = document.getElementById("confirmedPostList");
-            const reviewedPostList = document.getElementById("reviewedPostList");
-
-            // Fetch all posts
-            fetch('/get_posts?email=' + email + '')
-                .then(response => response.json())
-                .then(posts => {
-                    console.log(posts);
-                    posts.forEach(post => {
-                        if (post.confirmation == '0') {
-                            const listItem = document.createElement("li");
-                            listItem.className = "list-group-item list-group-item-action";
-                            listItem.textContent = "⦾ " + post.title + " (PostID: " + post.id + ")";
-                            listItem.setAttribute("data-id", post.id);
-                            listItem.addEventListener("click", () => fetchPostDetails(post.id));
-                            postList.appendChild(listItem);
-                        }
-                        if (post.confirmation == '1') {
-                            const listItem = document.createElement("li");
-                            listItem.className = "list-group-item list-group-item-action";
-                            listItem.textContent = "⦾ " + post.title + " (PostID: " + post.id + ")";
-                            listItem.setAttribute("data-id", post.id);
-                            listItem.addEventListener("click", () => fetchPostDetails(post.id));
-                            confirmedPostList.appendChild(listItem);
-                        }
-                        if (post.confirmation == '2') {
-                            const listItem = document.createElement("li");
-                            listItem.className = "list-group-item list-group-item-action";
-                            listItem.textContent = "⦾ " + post.title + " (PostID: " + post.id + ")";
-                            listItem.setAttribute("data-id", post.id);
-                            listItem.addEventListener("click", () => fetchPostDetails(post.id));
-                            reviewedPostList.appendChild(listItem);
-                        }
-                    });
-                })
-                .catch(error => console.error("Error fetching posts:", error));
-
-            fetch('/api/researcher_data', {
-                method: 'POST',
-                headers: { 'Content-Type': 'application/json' },
-                body: JSON.stringify({ email, role })
-            })
-                .then(response => response.json())
-                .then(data => {
-                    if (data.error) {
-                        alert(data.error);
-                    } else {
-                        document.getElementById('name').innerText = data.name;
-                        document.getElementById('affiliation').innerText = data.affiliation;
-                        document.getElementById('email').innerText = data.email;
-                        document.getElementById('emailInput').value = data.email;
-                        document.getElementById('roleInput').value = data.role;
-                        document.getElementById('role').innerText = data.role;
-                    }
-                })
-                .catch(err => console.error(err));
-        });
-
-        // Function to convert Google Drive share link to preview link
-        function convertToPreviewLink(shareLink) {
-            const regex = /https:\/\/drive\.google\.com\/file\/d\/([\w-]+)\/view\?usp=drive_link/;
-            const match = shareLink.match(regex);
-            if (match) {
-                const previewLink = `https://drive.google.com/file/d/${match[1]}/preview`;
-                console.log('Generated Preview Link:', previewLink); // Debug: Log preview link
-                return previewLink;
-            } else {
-                console.error('Invalid Google Drive link format');
-                return null;
-            }
-        }
-
-        // Auto-update iframe when user types or pastes the link
-        document.getElementById('documentLink').addEventListener('input', () => {
-            const shareLink = document.getElementById('documentLink').value.trim();
-            const pdfViewer = document.getElementById('pdfViewer');
-            const previewLink = convertToPreviewLink(shareLink);
-
-            if (previewLink) {
-                pdfViewer.src = previewLink;
-            } else {
-                pdfViewer.src = ''; // Clear the iframe if the link is invalid
-            }
-        });
-
-        // Fetch and display post details
-        function fetchPostDetails(postId) {
-            fetch('/get_post_details/' + postId + '')
-                .then(response => response.json())
-                .then(post => {
-                    document.getElementById("mfield").value = post.type;
-                    document.getElementById("mid").value = post.id;
-                    document.getElementById("mtitle").value = post.title;
-                    document.getElementById("memail").value = post.email;
-                    document.getElementById("mrole").value = "researcher";
-                    document.getElementById("mstartDate").value = post.startDate;
-                    document.getElementById("mendDate").value = post.endDate;
-                    document.getElementById("mlocation").value = post.location;
-                    document.getElementById("mabstract").value = post.abstract;
-                    document.getElementById("mcoAuthors").value = post.coAuthors;
-                    document.getElementById("mreferences").value = post.reference;
-                    document.getElementById("articleLink").value = post.dLink;
-                    comments = post.comments;
-                    id = post.id;
-                    confirmation = post.confirmation;
-                    // document.getElementById("myDiv").style.display = "none";
-                    if(confirmation=='2'){
-                        document.getElementById("commentSection").style.display = "block";
-                        document.getElementById("commentSectionSubmission").style.display = "block";
-                        document.getElementById("expertComments").innerText = comments;
-
-                        document.getElementById("mtitle").readOnly = false;
-                        document.getElementById("mstartDate").readOnly = false;
-                        document.getElementById("mendDate").readOnly = false;
-                        document.getElementById("mlocation").readOnly = false;
-                        document.getElementById("mabstract").readOnly = false;
-                        document.getElementById("mcoAuthors").readOnly = false;
-                        document.getElementById("mreferences").readOnly = false;
-                        document.getElementById("articleLink").readOnly = false;
-                    }
-                    else{
-                        document.getElementById("commentSection").style.display = "none";
-                        document.getElementById("commentSectionSubmission").style.display = "none";
-
-                        document.getElementById("mtitle").readOnly = true;
-                        document.getElementById("mstartDate").readOnly = true;
-                        document.getElementById("mendDate").readOnly = true;
-                        document.getElementById("mlocation").readOnly = true;
-                        document.getElementById("mabstract").readOnly = true;
-                        document.getElementById("mcoAuthors").readOnly = true;
-                        document.getElementById("mreferences").readOnly = true;
-                        document.getElementById("articleLink").readOnly = true;
-                    }
-
-                    const pdfViewer = document.getElementById('mpdfViewer');
-                    const previewLink = convertToPreviewLink(post.dLink);
-                    
-                    // Auto-update iframe when user types or pastes the link
-                    document.getElementById('articleLink').addEventListener('input', () => {
-                        const shareLink = document.getElementById('articleLink').value.trim();
-                        const pdfViewer = document.getElementById('mpdfViewer');
-                        const previewLink = convertToPreviewLink(shareLink);
-
-                        if (previewLink) {
-                            pdfViewer.src = previewLink;
-                        } else {
-                            pdfViewer.src = ''; // Clear the iframe if the link is invalid
-                        }
-                    });
-
-
-                    if (previewLink) {
-                        pdfViewer.src = previewLink;
-                    } else {
-                        pdfViewer.src = ''; // Clear the iframe if the link is invalid
-                    }
-
-                    new bootstrap.Modal(document.getElementById("postDetailsModal")).show();
-                })
-                .catch(error => console.error("Error fetching post details:", error));
-        }
-
-    </script>
-</body>
-
-</html>
+    {% else %}
+    <p class="text-muted mb-0">You have not submitted anything yet.</p>
+    {% endfor %}
+</div>
+{% endblock %}

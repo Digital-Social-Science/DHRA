@@ -1,0 +1,14 @@
+{% extends "base.html" %}
+{% block title %}File integrity check · DHRA{% endblock %}
+{% block content %}
+<div class="panel">
+    <h1 class="h5">File integrity check</h1>
+    <p>Checked {{ report|length }} stored document(s) against the SHA-256 value recorded when each was archived.
+    {% if bad %}<strong class="text-danger">{{ bad|length }} problem(s) found.</strong>{% else %}<strong class="text-success">All files match.</strong>{% endif %}</p>
+    <table class="table table-sm">
+        <thead><tr><th>Record</th><th>Title</th><th>Result</th></tr></thead>
+        <tbody>{% for r in report %}<tr class="{{ '' if r.state == 'ok' else 'table-danger' }}"><td>{{ record_id(r.id) }}</td><td>{{ r.title }}</td><td>{{ r.state }}</td></tr>{% endfor %}</tbody>
+    </table>
+    <a href="{{ url_for('admin_dashboard') }}">← Back to dashboard</a>
+</div>
+{% endblock %}

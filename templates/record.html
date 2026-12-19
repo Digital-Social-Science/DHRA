@@ -1,0 +1,67 @@
+{% extends "base.html" %}
+{% block title %}{{ post.title }} · DHRA{% endblock %}
+{% block content %}
+{% if post.confirmation != 4 %}
+<div class="alert alert-warning">Preview: this record is not published. Status: {{ STATUS_LABELS.get(post.confirmation) }}.</div>
+{% endif %}
+<div class="panel">
+    <div class="small text-muted mb-1">{{ record_id(post.id) }} · {{ EVENTS.get(post.type, post.type) }}{% if post.category in CATEGORIES %} · {{ post.category }}{% endif %}</div>
+    <h1 class="h4">{{ post.title }}</h1>
+    <dl class="row meta mt-3 mb-0">
+        {% if post.startDate %}<dt class="col-sm-3">Date covered</dt><dd class="col-sm-9">{{ post.startDate }}{% if post.endDate %} – {{ post.endDate }}{% endif %}</dd>{% endif %}
+        {% if post.location %}<dt class="col-sm-3">Place</dt><dd class="col-sm-9">{{ post.location }}</dd>{% endif %}
+        {% if post.doc_language %}<dt class="col-sm-3">Language</dt><dd class="col-sm-9">{{ post.doc_language }}</dd>{% endif %}
+        {% if post.provenance %}<dt class="col-sm-3">Provenance</dt><dd class="col-sm-9" style="white-space: pre-line">{{ post.provenance }}</dd>{% endif %}
+        {% if post.rights %}<dt class="col-sm-3">Rights</dt><dd class="col-sm-9">{{ post.rights }}</dd>{% endif %}
+        {% if post.coAuthors %}<dt class="col-sm-3">Contributors</dt><dd class="col-sm-9">{{ post.coAuthors }}</dd>{% endif %}
+        {% if post.reviewed_at %}<dt class="col-sm-3">Expert review</dt><dd class="col-sm-9">Accepted {{ post.reviewed_at.strftime('%d %B %Y') }}</dd>{% endif %}
+        {% if post.published_at %}<dt class="col-sm-3">Published</dt><dd class="col-sm-9">{{ post.published_at.strftime('%d %B %Y') }}</dd>{% endif %}
+        {% if post.file_sha256 %}<dt class="col-sm-3">Archived file (SHA-256)</dt><dd class="col-sm-9 small text-break"><code>{{ post.file_sha256 }}</code></dd>{% endif %}
+    </dl>
+</div>
+
+<div class="panel">
+    <h2 class="h6">Abstract (written by the contributor)</h2>
+    <p style="white-space: pre-line">{{ post.abstract }}</p>
+</div>
+
+{% if summaries %}
+<div class="panel">
+    <h2 class="h6">AI-generated summary</h2>
+    <p class="ai-label">Machine-generated from the document text with a large language model, then checked
+        {% if summaries[0].edited_by_reviewer %}and corrected{% endif %} by an expert reviewer.
+        It may still contain errors; the document itself is the authority.</p>
+    {% for s in summaries %}
+    <div class="mb-3">
+        <div class="small text-muted">{{ LANG_NAMES.get(s.language, s.language) }}</div>
+        <p class="{{ 'bn' if s.language == 'bn' else '' }}" style="white-space: pre-line">{{ s.summary_text }}</p>
+        <div class="small text-muted">Model: {{ s.model }} · prompt {{ s.prompt_version }}
+            {% if s.chunks_total and s.chunks_used < s.chunks_total %} · based on the first {{ s.chunks_used }} of {{ s.chunks_total }} parts of the text{% endif %}
+            · checked {{ s.reviewed_at.strftime('%d %B %Y') if s.reviewed_at else '' }}{% if s.edited_by_reviewer %} (edited by reviewer){% endif %}</div>
+    </div>
+    {% endfor %}
+</div>
+{% endif %}
+
+<div class="panel">
+    <h2 class="h6">Document</h2>
+    {% if preview %}
+        <iframe src="{{ preview }}" title="Document" style="width:100%; height:640px; border:1px solid #ddd"></iframe>
+        <p class="small mt-2"><a href="{{ post.dLink }}" target="_blank" rel="noopener">Open the document in Google Drive</a></p>
+    {% else %}<p class="text-muted">No document preview available.</p>{% endif %}
+    {% if post.mLink %}<p class="small"><a href="{{ post.mLink }}" target="_blank" rel="noopener">Related multimedia</a></p>{% endif %}
+</div>
+
+{% if post.reference %}
+<div class="panel">
+    <h2 class="h6">References</h2>
+    <p class="small" style="white-space: pre-line">{{ post.reference }}</p>
+</div>
+{% endif %}
+
+<div class="panel small">
+    <h2 class="h6">How to cite this record</h2>
+    “{{ post.title }}.” Digital History Research Archive, {{ record_id(post.id) }}.
+    {{ url_for('record', post_id=post.id, _external=True) }} (accessed {{ now.strftime('%d %B %Y') }}).
+</div>
+{% endblock %}
