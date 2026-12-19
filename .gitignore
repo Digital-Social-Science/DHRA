@@ -1,0 +1,9 @@
+.env
+__pycache__/
+*.pyc
+venv/
+.venv/
+researchers/*
+!researchers/demo.txt
+*.log
+tests/.env.test
