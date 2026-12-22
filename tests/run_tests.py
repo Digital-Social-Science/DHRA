@@ -9,6 +9,7 @@ HERE = os.path.dirname(os.path.abspath(__file__))
 APP_DIR = os.path.dirname(HERE)
 load_dotenv(os.path.join(HERE, ".env.test"), override=True)
 os.environ["STORAGE_DIR"] = tempfile.mkdtemp(prefix="dhra_store_")
+# Set STORAGE_BACKEND=database before running to test storage inside the database.
 os.environ.setdefault("ADMIN_USERNAME", "Admin"); os.environ.setdefault("ADMIN_PASSWORD", "adminpass99")
 os.environ.setdefault("CEREBRAS_API_KEY", "fake"); os.environ.setdefault("LLM_MODEL", "gpt-oss-120b")
 os.environ.setdefault("SECRET_KEY", "test-secret")
@@ -111,7 +112,10 @@ check("Submitted for expert review" in r.get_data(as_text=True), "submission sto
 with A.db() as (conn, cur):
     cur.execute("SELECT * FROM Post ORDER BY id DESC LIMIT 1"); p = cur.fetchone()
 new_id = p["id"]
-check(p["file_path"].endswith(f"/{new_id}.pdf") and os.path.exists(p["file_path"]), "PDF saved by id, not title")
+if A.STORAGE_BACKEND == "database":
+    check(p["file_path"] == f"db:{new_id}" and A.load_document(p) == PDF, "PDF saved in the database by id, not title")
+else:
+    check(p["file_path"].endswith(f"/{new_id}.pdf") and os.path.exists(p["file_path"]), "PDF saved by id, not title")
 check(p["category"] == "Newspaper Archives", "category saved correctly")
 check(len(p["file_sha256"]) == 64, "SHA-256 recorded")
 check(c.get(f"/get_post_details/{new_id}").status_code == 200, "owner sees details")
@@ -178,7 +182,11 @@ c.post("/adminDashboard/publish", data={"csrf_token": t, "post_id": new_id})
 c.post("/adminDashboard/publish_all", data={"csrf_token": t})
 html = c.get("/adminDashboard/fixity").get_data(as_text=True)
 check("All files match" in html, "fixity check passes")
-with open(p["file_path"], "ab") as f: f.write(b"tamper")
+if A.STORAGE_BACKEND == "database":
+    with A.db() as (conn, cur):
+        cur.execute("UPDATE DocumentChunk SET data=CONCAT(data, 'tamper') WHERE post_id=%s AND seq=0", (new_id,))
+else:
+    with open(p["file_path"], "ab") as f: f.write(b"tamper")
 check("problem" in c.get("/adminDashboard/fixity").get_data(as_text=True), "fixity check detects a changed file")
 html = c.get("/adminDashboard/home").get_data(as_text=True)
 for action in ["login", "submit", "summary_generated", "summary_approved", "accept", "return", "reject", "publish", "approve_user", "add_expert", "fixity_check", "document_stored"]:

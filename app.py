@@ -43,6 +43,10 @@ app.config.update(
     SESSION_COOKIE_SAMESITE="Lax",
     SESSION_COOKIE_SECURE=os.environ.get("SESSION_COOKIE_SECURE", "0") == "1",
 )
+if os.environ.get("TRUST_PROXY", "0") == "1":
+    # Behind a hosting proxy such as Render's, which handles https.
+    from werkzeug.middleware.proxy_fix import ProxyFix
+    app.wsgi_app = ProxyFix(app.wsgi_app, x_for=1, x_proto=1, x_host=1)
 if not os.environ.get("SECRET_KEY"):
     log.warning("SECRET_KEY is not set in .env: logins will reset whenever the app restarts.")
 
@@ -59,6 +63,15 @@ DB_CONFIG = {
     "charset": "utf8mb4",
     "use_unicode": True,
 }
+if os.environ.get("DB_SSL", "0") == "1":
+    # Encrypted connection, required by hosted databases such as TiDB Cloud.
+    _ca = os.environ.get("DB_SSL_CA") or next(
+        (p for p in ("/etc/ssl/certs/ca-certificates.crt", "/etc/pki/tls/certs/ca-bundle.crt",
+                     "/etc/ssl/cert.pem") if os.path.exists(p)), None)
+    if _ca:
+        DB_CONFIG.update(ssl_ca=_ca, ssl_verify_cert=True, ssl_verify_identity=True)
+    else:
+        DB_CONFIG.update(ssl_disabled=False)
 
 ADMIN_USERNAME = os.environ.get("ADMIN_USERNAME", "")
 ADMIN_PASSWORD_HASH = os.environ.get("ADMIN_PASSWORD_HASH", "")
@@ -77,6 +90,13 @@ MAX_CHUNKS = int(os.environ.get("MAX_CHUNKS", "12"))
 PROMPT_VERSION = "dhra-summary-v2"
 
 STORAGE_DIR = os.environ.get("STORAGE_DIR", "researchers")
+# "disk" keeps archived PDFs in STORAGE_DIR; "database" keeps them inside the database, for hosts
+# whose disk is wiped on restart (such as Render's free plan).
+STORAGE_BACKEND = os.environ.get("STORAGE_BACKEND", "disk").strip().lower()
+if STORAGE_BACKEND not in ("disk", "database"):
+    STORAGE_BACKEND = "disk"
+DOC_CHUNK_BYTES = 1024 * 1024          # stored in 1 MB pieces, below every host's row-size limit
+MAX_DOCUMENT_MB = int(os.environ.get("MAX_DOCUMENT_MB", "50"))
 
 # Post status codes. 0-2 keep their old meaning so existing records still work.
 PENDING, ACCEPTED, RETURNED, REJECTED, PUBLISHED = 0, 1, 2, 3, 4
@@ -172,6 +192,14 @@ def ensure_schema():
             reviewed_by VARCHAR(255), reviewed_at DATETIME, edited_by_reviewer TINYINT NOT NULL DEFAULT 0,
             INDEX (post_id)
         ) DEFAULT CHARSET=utf8mb4""")
+
+        if STORAGE_BACKEND == "database":
+            # Only needed when PDFs are kept in the database (hosting option).
+            cur.execute("""CREATE TABLE IF NOT EXISTS DocumentChunk (
+                post_id INT NOT NULL, seq INT NOT NULL,
+                data MEDIUMBLOB NOT NULL,
+                PRIMARY KEY (post_id, seq)
+            )""")
 
         client = _columns(cur, "Client")
         if "expertise" not in client:
@@ -319,16 +347,28 @@ def user_folder(email):
     return os.path.join(STORAGE_DIR, email)
 
 
-def sha256_of(path):
-    h = hashlib.sha256()
-    with open(path, "rb") as f:
-        for block in iter(lambda: f.read(65536), b""):
-            h.update(block)
-    return h.hexdigest()
+DB_PREFIX = "db:"
+
+
+def _save_to_database(post_id, data):
+    """Replaces the stored copy of a record's PDF with new bytes, in 1 MB pieces."""
+    with db() as (conn, cur):
+        cur.execute("DELETE FROM DocumentChunk WHERE post_id=%s", (post_id,))
+    for seq, start in enumerate(range(0, len(data), DOC_CHUNK_BYTES)):
+        with db() as (conn, cur):   # one piece per transaction keeps each write small
+            cur.execute("INSERT INTO DocumentChunk (post_id, seq, data) VALUES (%s, %s, %s)",
+                        (post_id, seq, data[start:start + DOC_CHUNK_BYTES]))
+
+
+def _load_from_database(post_id):
+    with db(dictionary=False) as (conn, cur):
+        cur.execute("SELECT data FROM DocumentChunk WHERE post_id=%s ORDER BY seq", (post_id,))
+        parts = [bytes(r[0]) for r in cur.fetchall()]
+    return b"".join(parts) if parts else None
 
 
 def store_document(post_id, email, drive_link):
-    """Downloads the PDF from Google Drive, keeps a local copy and records its SHA-256."""
+    """Downloads the PDF from Google Drive, keeps a copy and records its SHA-256."""
     fid = drive_file_id(drive_link)
     if not fid:
         return False, "The document link is not a Google Drive file link."
@@ -342,42 +382,68 @@ def store_document(post_id, email, drive_link):
             data = r.content
         if r.status_code != 200 or not data.startswith(b"%PDF"):
             return False, "Could not download a PDF from that link. Check that it is a PDF shared with 'Anyone with the link'."
-        folder = user_folder(email)
-        os.makedirs(folder, exist_ok=True)
-        path = os.path.join(folder, f"{int(post_id)}.pdf")
-        with open(path, "wb") as f:
-            f.write(data)
-        digest = sha256_of(path)
+        if len(data) > MAX_DOCUMENT_MB * 1024 * 1024:
+            return False, f"The PDF is larger than {MAX_DOCUMENT_MB} MB, the limit for this archive."
+        if STORAGE_BACKEND == "database":
+            _save_to_database(post_id, data)
+            location = f"{DB_PREFIX}{int(post_id)}"
+        else:
+            folder = user_folder(email)
+            os.makedirs(folder, exist_ok=True)
+            location = os.path.join(folder, f"{int(post_id)}.pdf")
+            with open(location, "wb") as f:
+                f.write(data)
+        digest = hashlib.sha256(data).hexdigest()
         with db() as (conn, cur):
             cur.execute("""UPDATE Post SET file_path=%s, file_sha256=%s, file_size=%s, file_saved_at=%s
-                           WHERE id=%s""", (path, digest, len(data), datetime.now(), post_id))
-        audit("document_stored", "post", post_id, {"sha256": digest, "bytes": len(data)})
+                           WHERE id=%s""", (location, digest, len(data), datetime.now(), post_id))
+        audit("document_stored", "post", post_id, {"sha256": digest, "bytes": len(data),
+                                                     "storage": STORAGE_BACKEND})
         return True, None
     except Exception as e:
         log.error(f"Document download failed for post {post_id}: {e}")
         return False, "Could not download the document."
 
 
-def document_path(post):
-    if post.get("file_path") and os.path.exists(post["file_path"]):
-        return post["file_path"]
+def _legacy_path(post):
     # Files saved by the earlier version were named after the title.
     try:
         old = os.path.join(user_folder(post["email"]), f"{post['title']}.pdf")
         if os.path.abspath(old).startswith(os.path.abspath(STORAGE_DIR)) and os.path.exists(old):
             return old
-    except ValueError:
+    except (ValueError, TypeError):
         pass
     return None
+
+
+def load_document(post):
+    """Returns the archived PDF's bytes, wherever it is kept, or None if there is no copy."""
+    loc = post.get("file_path") or ""
+    if loc.startswith(DB_PREFIX):
+        return _load_from_database(int(loc[len(DB_PREFIX):]))
+    path = loc if loc and os.path.exists(loc) else _legacy_path(post)
+    if path:
+        with open(path, "rb") as f:
+            return f.read()
+    return None
+
+
+def has_document(post):
+    loc = post.get("file_path") or ""
+    if loc.startswith(DB_PREFIX):
+        with db() as (conn, cur):
+            cur.execute("SELECT 1 FROM DocumentChunk WHERE post_id=%s LIMIT 1", (int(loc[len(DB_PREFIX):]),))
+            return cur.fetchone() is not None
+    return bool((loc and os.path.exists(loc)) or _legacy_path(post))
 
 
 # ---------------------------------------------------------------------------
 # LLM summaries
 # ---------------------------------------------------------------------------
 
-def extract_pdf_text(path):
+def extract_pdf_text(data):
     try:
-        text = extract_text(path).replace("\x00", "")
+        text = extract_text(io.BytesIO(data)).replace("\x00", "")
     except Exception as e:
         log.error(f"PDF text extraction failed: {e}")
         return None, "The PDF could not be read (damaged or password-protected)."
@@ -800,7 +866,7 @@ def get_post_details(post_id):
     data["status_label"] = STATUS_LABELS.get(post["confirmation"], "?")
     data["event_label"] = EVENTS.get(post["type"], post["type"])
     data["preview"] = drive_preview_link(post.get("dLink"))
-    data["has_local_copy"] = bool(document_path(post))
+    data["has_local_copy"] = has_document(post)
     return jsonify(data)
 
 
@@ -884,14 +950,14 @@ def generate_summary(post_id):
     post = get_post(post_id)
     if not post:
         return jsonify({"error": "Post not found."}), 404
-    path = document_path(post)
-    if not path:
+    data = load_document(post)
+    if data is None:
         ok, msg = store_document(post_id, post["email"], post.get("dLink"))
         post = get_post(post_id)
-        path = document_path(post) if ok else None
-        if not path:
+        data = load_document(post) if ok else None
+        if data is None:
             return jsonify({"error": msg or "No stored copy of the document."}), 404
-    text, err = extract_pdf_text(path)
+    text, err = extract_pdf_text(data)
     if not text:
         return jsonify({"error": err}), 422
     try:
@@ -1057,18 +1123,26 @@ def publish_all():
 def fixity_check():
     """Recomputes SHA-256 of every stored document and compares it with the recorded value."""
     with db() as (conn, cur):
-        cur.execute("SELECT id, title, file_path, file_sha256 FROM Post WHERE file_sha256 IS NOT NULL ORDER BY id")
+        cur.execute("""SELECT id, title, email, file_path, file_sha256 FROM Post
+                       WHERE file_sha256 IS NOT NULL ORDER BY id""")
         rows = cur.fetchall()
     report = []
     for r in rows:
-        if not r["file_path"] or not os.path.exists(r["file_path"]):
+        data = load_document(r)
+        if data is None:
             state = "missing"
         else:
-            state = "ok" if sha256_of(r["file_path"]) == r["file_sha256"] else "changed"
+            state = "ok" if hashlib.sha256(data).hexdigest() == r["file_sha256"] else "changed"
         report.append({"id": r["id"], "title": r["title"], "state": state})
     bad = [x for x in report if x["state"] != "ok"]
     audit("fixity_check", "archive", None, {"checked": len(report), "problems": len(bad)})
     return render_template("fixity.html", report=report, bad=bad)
+
+
+@app.route("/healthz")
+def healthz():
+    """For the hosting platform's health check; does not touch the database."""
+    return "ok", 200
 
 
 @app.errorhandler(403)

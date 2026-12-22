@@ -1,6 +1,6 @@
 -- Stand-in for a version 1 database: old table shapes, plain-text passwords, old status values.
 -- Loaded before each test run. WARNING: drops the DHRA tables in the database it is run against.
-DROP TABLE IF EXISTS Client, Post, AuditLog, Summary;
+DROP TABLE IF EXISTS Client, Post, AuditLog, Summary, DocumentChunk;
 CREATE TABLE Client (name VARCHAR(100), affiliation VARCHAR(200), email VARCHAR(100), password VARCHAR(50), role VARCHAR(20), confirmation INT);
 CREATE TABLE Post (id INT AUTO_INCREMENT PRIMARY KEY, email VARCHAR(100), category VARCHAR(100), type VARCHAR(100), title VARCHAR(300), startDate VARCHAR(20), endDate VARCHAR(20), location VARCHAR(200), mLink TEXT, dLink TEXT, abstract TEXT, coAuthors TEXT, reference TEXT, confirmation INT, r_comments TEXT) DEFAULT CHARSET=utf8mb4;
 INSERT INTO Client VALUES ('Old Researcher','JnU','old@x.org','oldpass12','researcher',1),('Old Expert','DU','exp@x.org','exppass12','expert',1),('Waiting','X','wait@x.org','waitpass1','researcher',0);
