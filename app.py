@@ -55,10 +55,10 @@ if not os.environ.get("SECRET_KEY"):
 # ---------------------------------------------------------------------------
 
 DB_CONFIG = {
-    "host": os.environ.get("DB_HOST", "localhost"),
+    "host": os.environ.get("DB_HOST", "localhost").strip(),
     "port": int(os.environ.get("DB_PORT", "3306")),
-    "user": os.environ.get("DB_USER", "root"),
-    "password": os.environ.get("DB_PASSWORD", ""),
+    "user": os.environ.get("DB_USER", "root").strip(),
+    "password": os.environ.get("DB_PASSWORD", "").strip(),
     "database": os.environ.get("DB_NAME", "dhra"),
     "charset": "utf8mb4",
     "use_unicode": True,
@@ -73,9 +73,10 @@ if os.environ.get("DB_SSL", "0") == "1":
     else:
         DB_CONFIG.update(ssl_disabled=False)
 
-ADMIN_USERNAME = os.environ.get("ADMIN_USERNAME", "")
-ADMIN_PASSWORD_HASH = os.environ.get("ADMIN_PASSWORD_HASH", "")
-ADMIN_PASSWORD = os.environ.get("ADMIN_PASSWORD", "")
+# Spaces or line breaks pasted around these values in a hosting dashboard are ignored.
+ADMIN_USERNAME = os.environ.get("ADMIN_USERNAME", "").strip()
+ADMIN_PASSWORD_HASH = os.environ.get("ADMIN_PASSWORD_HASH", "").strip()
+ADMIN_PASSWORD = os.environ.get("ADMIN_PASSWORD", "").strip()
 
 CEREBRAS_API_KEY = os.environ.get("CEREBRAS_API_KEY", "")
 CEREBRAS_BASE_URL = os.environ.get("CEREBRAS_BASE_URL", "https://api.cerebras.ai/v1/")
@@ -1012,11 +1013,13 @@ def review_summary(summary_id):
 def admin_password_ok(username, password):
     if not ADMIN_USERNAME or not (ADMIN_PASSWORD_HASH or ADMIN_PASSWORD):
         return False
-    if not secrets.compare_digest(username or "", ADMIN_USERNAME):
+    # The Admin ID is not case-sensitive; the password is.
+    if not secrets.compare_digest((username or "").strip().lower().encode(), ADMIN_USERNAME.lower().encode()):
         return False
+    password = (password or "").strip()
     if ADMIN_PASSWORD_HASH:
-        return check_password_hash(ADMIN_PASSWORD_HASH, password or "")
-    return secrets.compare_digest((password or "").encode(), ADMIN_PASSWORD.encode())
+        return check_password_hash(ADMIN_PASSWORD_HASH, password)
+    return secrets.compare_digest(password.encode(), ADMIN_PASSWORD.encode())
 
 
 @app.route("/adminDashboard", methods=["GET", "POST"])
