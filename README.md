@@ -86,4 +86,5 @@ plus `tests/run_hosting_tests.py` for the hosting settings.
 
 ## Database
 See `schema.sql`. Tables: `Client` (accounts), `Post` (records), `Summary` (AI summaries and their
-review), `AuditLog` (activity), `DocumentChunk` (PDF copies, when stored in the database).
+review), `AuditLog` (activity). With `STORAGE_BACKEND=database` the application also creates
+`DocumentChunk`, which holds the PDF copies.

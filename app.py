@@ -193,11 +193,13 @@ def ensure_schema():
             INDEX (post_id)
         ) DEFAULT CHARSET=utf8mb4""")
 
-        cur.execute("""CREATE TABLE IF NOT EXISTS DocumentChunk (
-            post_id INT NOT NULL, seq INT NOT NULL,
-            data MEDIUMBLOB NOT NULL,
-            PRIMARY KEY (post_id, seq)
-        )""")
+        if STORAGE_BACKEND == "database":
+            # Only needed when PDFs are kept in the database (hosting option).
+            cur.execute("""CREATE TABLE IF NOT EXISTS DocumentChunk (
+                post_id INT NOT NULL, seq INT NOT NULL,
+                data MEDIUMBLOB NOT NULL,
+                PRIMARY KEY (post_id, seq)
+            )""")
 
         client = _columns(cur, "Client")
         if "expertise" not in client:
