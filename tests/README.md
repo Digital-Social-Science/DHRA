@@ -15,4 +15,10 @@ mysql -h HOST -u USER -p TEST_DB < tests/seed.sql
 python tests/run_tests.py
 ```
 
-It prints `ALL 67 CHECKS PASSED` when everything works.
+It prints `ALL 67 CHECKS PASSED` when everything works. To check storage inside the database, run it
+again with `STORAGE_BACKEND=database python tests/run_tests.py` (reload `seed.sql` first).
+
+`run_hosting_tests.py` checks the settings for hosting on Render with TiDB Cloud: PDFs stored in the
+database in 1 MB pieces, the size limit, the health check, the proxy setting and the encrypted database
+connection (set `TEST_DB_SSL_CA` to a test server's CA certificate to check a real encrypted connection).
+It prints `ALL 13 HOSTING CHECKS PASSED`.

@@ -1,0 +1,48 @@
+# Render Blueprint: in Render choose New > Blueprint and select this repository.
+# Render asks for each value marked "sync: false"; it creates SECRET_KEY by itself.
+services:
+  - type: web
+    name: dhra
+    runtime: python
+    plan: free
+    region: singapore
+    buildCommand: pip install -r requirements.txt
+    startCommand: gunicorn app:app
+    healthCheckPath: /healthz
+    envVars:
+      - key: PYTHON_VERSION
+        value: "3.12.8"
+      - key: SECRET_KEY
+        generateValue: true
+      # Database (TiDB Cloud Starter, from its "Connect" dialog)
+      - key: DB_HOST
+        sync: false
+      - key: DB_PORT
+        value: "4000"
+      - key: DB_USER
+        sync: false
+      - key: DB_PASSWORD
+        sync: false
+      - key: DB_NAME
+        value: dhra
+      - key: DB_SSL
+        value: "1"
+      # Administrator login for /adminDashboard
+      - key: ADMIN_USERNAME
+        sync: false
+      - key: ADMIN_PASSWORD
+        sync: false
+      # Cerebras API key for AI summaries
+      - key: CEREBRAS_API_KEY
+        sync: false
+      - key: LLM_MODEL
+        value: gpt-oss-120b
+      # Keep archived PDFs in the database, because Render's free disk is wiped on restart
+      - key: STORAGE_BACKEND
+        value: database
+      - key: MAX_DOCUMENT_MB
+        value: "50"
+      - key: TRUST_PROXY
+        value: "1"
+      - key: SESSION_COOKIE_SECURE
+        value: "1"

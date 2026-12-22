@@ -18,8 +18,11 @@ public sees it.
 Record status: `0` waiting for review · `1` accepted by expert · `2` returned for revision · `3` rejected · `4` published.
 
 ### Documents and integrity
-Each submission links to a PDF on Google Drive. The archive downloads its own copy
-(`STORAGE_DIR/<email>/<record id>.pdf`) and records its SHA-256 checksum, size and date.
+Each submission links to a PDF on Google Drive. The archive downloads its own copy and records its
+SHA-256 checksum, size and date. With `STORAGE_BACKEND=disk` (the default) the copy is kept at
+`STORAGE_DIR/<email>/<record id>.pdf`; with `STORAGE_BACKEND=database` it is kept inside the database,
+in 1 MB pieces (table `DocumentChunk`), for hosts whose disk is wiped on restart. PDFs larger than
+`MAX_DOCUMENT_MB` (default 50) are refused.
 `/adminDashboard/fixity` recomputes every checksum and reports missing or changed files.
 
 ### AI summaries
@@ -67,13 +70,20 @@ generation and review, publication, account approval and integrity checks are wr
   Existing records keep whatever category they have; correct them in the database if needed.
 * Existing PDF copies named after the title are still found; new copies are named by record id.
 
+## Putting it online for free
+See `DEPLOY_RENDER.md`: step-by-step instructions for Render (website) and TiDB Cloud (database),
+with no programming. `render.yaml` sets up the Render service; set `DB_SSL=1` for databases that
+need an encrypted connection.
+
 ## Backups
 `./backup.sh /path/to/backup/folder` saves the database and all stored documents in one dated
 archive and keeps the last 30. Run it daily (for example with cron) and copy the archives to separate storage.
+With `STORAGE_BACKEND=database`, the documents are part of the database dump.
 
 ## Tests
-See `tests/README.md`: an end-to-end suite of 67 checks run against a real MySQL/MariaDB test database.
+See `tests/README.md`: an end-to-end suite of 67 checks run against a real MySQL/MariaDB test database,
+plus `tests/run_hosting_tests.py` for the hosting settings.
 
 ## Database
 See `schema.sql`. Tables: `Client` (accounts), `Post` (records), `Summary` (AI summaries and their
-review), `AuditLog` (activity).
+review), `AuditLog` (activity), `DocumentChunk` (PDF copies, when stored in the database).

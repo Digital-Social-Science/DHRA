@@ -77,3 +77,10 @@ CREATE TABLE `Summary` (
   PRIMARY KEY (`id`),
   KEY `post_id` (`post_id`)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_general_ci;
+
+CREATE TABLE `DocumentChunk` (
+  `post_id` int NOT NULL,
+  `seq` int NOT NULL,
+  `data` mediumblob NOT NULL,
+  PRIMARY KEY (`post_id`,`seq`)
+);
